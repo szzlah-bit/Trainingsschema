@@ -9,8 +9,29 @@ let auth=null,db=null,user=null,unsubscribe=null,overrides=new Map(),ready=false
 const phaseOf=d=>d<='2027-03-21'?'Stevensloop':d<='2027-09-05'?'IRONMAN 70.3':'Marathon Amsterdam';
 const safe=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const all=()=>{const m=new Map(baseMap);for(const [id,v] of overrides){if(v.deleted)m.delete(id);else m.set(id,{...baseMap.get(id),...v});}return [...m.values()].sort((a,b)=>a.date.localeCompare(b.date)||a.id.localeCompare(b.id));};
-function weekOf(s){const d=new Date(s+'T12:00:00Z');const day=(d.getUTCDay()+6)%7;d.setUTCDate(d.getUTCDate()-day+3);const first=new Date(Date.UTC(d.getUTCFullYear(),0,4));return d.getUTCFullYear()+'-W'+String(1+Math.round(((d-first)/86400000-((first.getUTCDay()+6)%7))/7)).padStart(2,'0');}
-function render(){const phase=$('phase').value,kind=$('kind').value,week=$('week').value;const list=all().filter(x=>(phase==='all'||phaseOf(x.date)===phase)&&(kind==='all'||x.kind.split('+').includes(kind))&&(!week||weekOf(x.date)===week));$('count').textContent=`${list.length} trainingen zichtbaar · ${all().filter(x=>x.done).length} afgerond · ${user?'live gesynchroniseerd':'voorbeeldplan (alleen lezen)'}`;const cards=$('cards');cards.innerHTML=list.slice(0,150).map(x=>`<article class="card ${safe(x.kind.split('+').at(-1))} ${x.done?'done':''}"><div class="day">${safe(new Date(x.date+'T12:00:00Z').toLocaleDateString('nl-NL',{weekday:'short',day:'numeric',month:'short',year:'numeric',timeZone:'UTC'}))} ${x.done?'✓':''}</div><span class="tag">${safe(phaseOf(x.date))} · ${safe(x.kind.replaceAll('+',' + '))}</span><h3>${safe(x.title)}</h3><p>${safe(x.details)}</p>${x.notes?`<p><b>Notitie:</b> ${safe(x.notes)}</p>`:''}<button data-edit="${safe(x.id)}" ${!user?'disabled':''}>Bewerken</button><button data-done="${safe(x.id)}" ${!user?'disabled':''}>${x.done?'Niet afgerond':'Afronden'}</button></article>`).join('');if(list.length>150) $('count').textContent+=' · Toon een week of fase om meer te bekijken.';cards.querySelectorAll('[data-edit]').forEach(b=>b.onclick=()=>edit(b.dataset.edit));cards.querySelectorAll('[data-done]').forEach(b=>b.onclick=()=>toggleDone(b.dataset.done));}
+function weekOf(dateString) {
+    const date = new Date(dateString + "T12:00:00Z");
+
+    // ISO-weeknummer: maandag is de eerste dag
+    const day = (date.getUTCDay() + 6) % 7;
+
+    // Verplaats naar donderdag van dezelfde week
+    date.setUTCDate(date.getUTCDate() - day + 3);
+
+    const year = date.getUTCFullYear();
+    const firstThursday = new Date(Date.UTC(year, 0, 4));
+
+    firstThursday.setUTCDate(
+        firstThursday.getUTCDate() -
+        ((firstThursday.getUTCDay() + 6) % 7) + 3
+    );
+
+    const week = 1 + Math.round(
+        (date - firstThursday) / (7 * 24 * 60 * 60 * 1000)
+    );
+
+    return `${year}-W${String(week).padStart(2, "0")}`;
+}function render(){const phase=$('phase').value,kind=$('kind').value,week=$('week').value;const list=all().filter(x=>(phase==='all'||phaseOf(x.date)===phase)&&(kind==='all'||x.kind.split('+').includes(kind))&&(!week||weekOf(x.date)===week));$('count').textContent=`${list.length} trainingen zichtbaar · ${all().filter(x=>x.done).length} afgerond · ${user?'live gesynchroniseerd':'voorbeeldplan (alleen lezen)'}`;const cards=$('cards');cards.innerHTML=list.slice(0,150).map(x=>`<article class="card ${safe(x.kind.split('+').at(-1))} ${x.done?'done':''}"><div class="day">${safe(new Date(x.date+'T12:00:00Z').toLocaleDateString('nl-NL',{weekday:'short',day:'numeric',month:'short',year:'numeric',timeZone:'UTC'}))} ${x.done?'✓':''}</div><span class="tag">${safe(phaseOf(x.date))} · ${safe(x.kind.replaceAll('+',' + '))}</span><h3>${safe(x.title)}</h3><p>${safe(x.details)}</p>${x.notes?`<p><b>Notitie:</b> ${safe(x.notes)}</p>`:''}<button data-edit="${safe(x.id)}" ${!user?'disabled':''}>Bewerken</button><button data-done="${safe(x.id)}" ${!user?'disabled':''}>${x.done?'Niet afgerond':'Afronden'}</button></article>`).join('');if(list.length>150) $('count').textContent+=' · Toon een week of fase om meer te bekijken.';cards.querySelectorAll('[data-edit]').forEach(b=>b.onclick=()=>edit(b.dataset.edit));cards.querySelectorAll('[data-done]').forEach(b=>b.onclick=()=>toggleDone(b.dataset.done));}
 function edit(id){const x=all().find(v=>v.id===id);if(!x||!user)return;$('editId').value=x.id;$('editDate').value=x.date;$('editKind').value=x.kind;$('editTitle').value=x.title;$('editDetails').value=x.details;$('editNotes').value=x.notes||'';$('editDone').checked=!!x.done;$('delete').disabled=false;$('editor').showModal();}
 function create(){if(!user)return;$('editId').value='';$('editDate').value=new Date().toISOString().slice(0,10);$('editKind').value='run';$('editTitle').value='';$('editDetails').value='';$('editNotes').value='';$('editDone').checked=false;$('delete').disabled=true;$('editor').showModal();}
 function collectionRef(){return collection(db,'trainingUsers',user.uid,'sessions');}
