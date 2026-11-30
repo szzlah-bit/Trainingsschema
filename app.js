@@ -1,56 +1,40 @@
 import {firebaseConfig} from './firebase-config.js';
-import {initializeApp} from 'https://www.gstatic.com/firebasejs/12.11.0/firebase-app.js';
-import {getAuth,onAuthStateChanged,signInWithEmailAndPassword,signOut,setPersistence,browserLocalPersistence,browserSessionPersistence} from 'https://www.gstatic.com/firebasejs/12.11.0/firebase-auth.js';
-import {getFirestore,collection,doc,onSnapshot,setDoc,deleteDoc,writeBatch} from 'https://www.gstatic.com/firebasejs/12.11.0/firebase-firestore.js';
+import {initializeApp} from 'https://www.gstatic.com/firebasejs/12.6.0/firebase-app.js';
+import {getAuth,onAuthStateChanged,signInWithEmailAndPassword,signOut,setPersistence,browserLocalPersistence,browserSessionPersistence} from 'https://www.gstatic.com/firebasejs/12.6.0/firebase-auth.js';
+import {getFirestore,collection,doc,onSnapshot,setDoc} from 'https://www.gstatic.com/firebasejs/12.6.0/firebase-firestore.js';
 const $=id=>document.getElementById(id);
-const base=await fetch('./plan.json').then(r=>r.json());
-const baseMap=new Map(base.map(x=>[x.id,x]));
-let auth=null,db=null,user=null,unsubscribe=null,overrides=new Map(),ready=false;
-const phaseOf=d=>d<='2027-03-21'?'Stevensloop':d<='2027-09-05'?'IRONMAN 70.3':'Marathon Amsterdam';
 const safe=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const all=()=>{const m=new Map(baseMap);for(const [id,v] of overrides){if(v.deleted)m.delete(id);else m.set(id,{...baseMap.get(id),...v});}return [...m.values()].sort((a,b)=>a.date.localeCompare(b.date)||a.id.localeCompare(b.id));};
-function weekOf(dateString) {
-    const date = new Date(dateString + "T12:00:00Z");
-
-    // ISO-weeknummer: maandag is de eerste dag
-    const day = (date.getUTCDay() + 6) % 7;
-
-    // Verplaats naar donderdag van dezelfde week
-    date.setUTCDate(date.getUTCDate() - day + 3);
-
-    const year = date.getUTCFullYear();
-    const firstThursday = new Date(Date.UTC(year, 0, 4));
-
-    firstThursday.setUTCDate(
-        firstThursday.getUTCDate() -
-        ((firstThursday.getUTCDay() + 6) % 7) + 3
-    );
-
-    const week = 1 + Math.round(
-        (date - firstThursday) / (7 * 24 * 60 * 60 * 1000)
-    );
-
-    return `${year}-W${String(week).padStart(2, "0")}`;
-}const weekKeys=[...new Set(base.map(x=>weekOf(x.date)))];
-$('week').innerHTML=weekKeys.map(w=>`<option value="${w}">${w.replace('-W',' · week ')}</option>`).join('');
-const todayKey=weekOf(new Date().toISOString().slice(0,10));$('week').value=weekKeys.includes(todayKey)?todayKey:weekKeys[0];
-function moveWeek(n){const idx=weekKeys.indexOf($('week').value);$('week').value=weekKeys[Math.max(0,Math.min(weekKeys.length-1,idx+n))];render();}
-$('prevWeek').onclick=()=>moveWeek(-1);$('nextWeek').onclick=()=>moveWeek(1);
-function render(){const phase=$('phase').value,kind=$('kind').value,week=$('week').value;const list=all().filter(x=>(phase==='all'||phaseOf(x.date)===phase)&&(kind==='all'||x.kind.split('+').includes(kind))&&(!week||weekOf(x.date)===week));$('prevWeek').disabled=$('week').value===weekKeys[0];$('nextWeek').disabled=$('week').value===weekKeys.at(-1);$('count').textContent=`${list.length} trainingen zichtbaar · ${all().filter(x=>x.done).length} afgerond · ${user?'live gesynchroniseerd':'voorbeeldplan (alleen lezen)'}`;const cards=$('cards');cards.innerHTML=list.slice(0,150).map(x=>`<article class="card ${safe(x.kind.split('+').at(-1))} ${x.done?'done':''}"><div class="card-top"><div class="day">${safe(new Date(x.date+'T12:00:00Z').toLocaleDateString('nl-NL',{weekday:'short',day:'numeric',month:'short',year:'numeric',timeZone:'UTC'}))} ${x.done?'✓':''}</div><label class="donecheck"><input type="checkbox" data-done="${safe(x.id)}" ${x.done?'checked':''} ${!user?'disabled':''}> Klaar</label></div><span class="tag">${safe(phaseOf(x.date))} · ${safe(x.kind.replaceAll('+',' + '))}</span><h3>${safe(x.title)}</h3><p>${safe(x.details)}</p>${x.notes?`<p><b>Notitie:</b> ${safe(x.notes)}</p>`:''}<button data-edit="${safe(x.id)}" ${!user?'disabled':''}>Bewerken</button></article>`).join('');if(list.length>150) $('count').textContent+=' · Toon een week of fase om meer te bekijken.';cards.querySelectorAll('[data-edit]').forEach(b=>b.onclick=()=>edit(b.dataset.edit));cards.querySelectorAll('[data-done]').forEach(b=>b.onchange=()=>toggleDone(b.dataset.done));}
-function edit(id){const x=all().find(v=>v.id===id);if(!x||!user)return;$('editId').value=x.id;$('editDate').value=x.date;$('editKind').value=x.kind;$('editTitle').value=x.title;$('editDetails').value=x.details;$('editNotes').value=x.notes||'';$('editDone').checked=!!x.done;$('delete').disabled=false;$('editor').showModal();}
-function create(){if(!user)return;$('editId').value='';$('editDate').value=new Date().toISOString().slice(0,10);$('editKind').value='run';$('editTitle').value='';$('editDetails').value='';$('editNotes').value='';$('editDone').checked=false;$('delete').disabled=true;$('editor').showModal();}
-function collectionRef(){return collection(db,'trainingUsers',user.uid,'sessions');}
-async function save(x){if(!user)throw Error('Log eerst in');await setDoc(doc(collectionRef(),x.id),x);}
-async function toggleDone(id){const x=all().find(v=>v.id===id);if(!x)return;try{await save({...x,done:!x.done});}catch(e){alert('Opslaan mislukt: '+e.message);}}
-$('editForm').onsubmit=async e=>{e.preventDefault();const old=$('editId').value;const id=old||crypto.randomUUID();const x={id,date:$('editDate').value,kind:$('editKind').value,title:$('editTitle').value.trim(),details:$('editDetails').value.trim(),notes:$('editNotes').value.trim(),done:$('editDone').checked};if(!x.title||!x.details)return;try{await save(x);$('editor').close();}catch(err){alert('Opslaan mislukt: '+err.message);}};
+let base=[];let overrides=new Map(),user=null,auth=null,db=null,unsub=null;
+const phaseOf=d=>d<='2027-03-21'?'Stevensloop':d<='2027-09-05'?'IRONMAN 70.3':'Marathon Amsterdam';
+function weekOf(s){const d=new Date(s+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+3-((d.getUTCDay()+6)%7));const y=d.getUTCFullYear();const first=new Date(Date.UTC(y,0,4));first.setUTCDate(first.getUTCDate()+3-((first.getUTCDay()+6)%7));return `${y}-W${String(1+Math.round((d-first)/604800000)).padStart(2,'0')}`;}
+const sessions=()=>{const m=new Map(base.map(x=>[x.id,x]));for(const [id,v] of overrides){if(v.deleted)m.delete(id);else m.set(id,{...m.get(id),...v});}return [...m.values()].sort((a,b)=>a.date.localeCompare(b.date)||a.id.localeCompare(b.id));};
+function weeks(){return [...new Set(sessions().map(x=>weekOf(x.date)))].sort();}
+function updateWeeks(){const keys=weeks(),old=$('week').value;const now=weekOf(new Date().toISOString().slice(0,10));$('week').innerHTML=keys.map(k=>`<option value="${k}">${k.replace('-W',' · week ')}</option>`).join('');$('week').value=keys.includes(old)?old:keys.includes(now)?now:keys[0];}
+let selectedDate=base[0]?.date||'2026-11-23';
+function mondayOf(s){const d=new Date(s+'T12:00:00Z');d.setUTCDate(d.getUTCDate()-((d.getUTCDay()+6)%7));return d;}
+function isoDate(d){return d.toISOString().slice(0,10);}
+function drawCalendar(){
+ const d=new Date(selectedDate+'T12:00:00Z');$('monthTitle').textContent=d.toLocaleDateString('nl-NL',{month:'long',year:'numeric',timeZone:'UTC'});
+ const first=new Date(Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),1,12));const start=mondayOf(isoDate(first));const counts=new Map();
+ for(const x of sessions()){const a=counts.get(x.date)||[];a.push(x.kind.split('+').at(-1));counts.set(x.date,a);}
+ const today=new Date().toISOString().slice(0,10);let html='';for(let i=0;i<42;i++){const day=new Date(start);day.setUTCDate(start.getUTCDate()+i);const key=isoDate(day);const types=[...new Set(counts.get(key)||[])];html+=`<button type="button" class="calday ${day.getUTCMonth()!==d.getUTCMonth()?'other-month':''} ${key===selectedDate?'selected':''} ${key===today?'today':''}" data-date="${key}" aria-label="${key}"><span>${day.getUTCDate()}</span><span class="dots">${types.map(t=>`<i class="dot ${safe(t)}"></i>`).join('')}</span></button>`;}
+ $('calendarGrid').innerHTML=html;$('calendarGrid').querySelectorAll('[data-date]').forEach(b=>b.onclick=()=>{selectedDate=b.dataset.date;$('week').value=weekOf(selectedDate);render();});
+ $('selectedDay').textContent=d.toLocaleDateString('nl-NL',{weekday:'long',day:'numeric',month:'long',year:'numeric',timeZone:'UTC'});
+}
+function render(){const key=$('week').value,keys=weeks();drawCalendar();$('prev').disabled=key===keys[0];$('next').disabled=key===keys.at(-1);const phase=$('phase').value,kind=$('kind').value;const list=sessions().filter(x=>x.date===selectedDate&&(phase==='all'||phaseOf(x.date)===phase)&&(kind==='all'||x.kind.split('+').includes(kind)));$('count').textContent=`${list.length} trainingen op ${selectedDate} · ${user?'live synchronisatie actief':'alleen bekijken, aanmelden om te wijzigen'}`;$('cards').innerHTML=list.map(x=>`<article class="card ${safe(x.kind.split('+').at(-1))} ${x.done?'done':''}"><div class="cardtop"><b>${safe(new Date(x.date+'T12:00:00Z').toLocaleDateString('nl-NL',{weekday:'short',day:'numeric',month:'short',timeZone:'UTC'}))}</b><label class="check"><input type="checkbox" data-done="${safe(x.id)}" ${x.done?'checked':''} ${user?'':'disabled'}> Klaar</label></div><span class="tag">${safe(x.kind.replaceAll('+',' + '))}</span><h3>${safe(x.title)}</h3><p>${safe(x.details)}</p>${x.notes?`<p><b>Notitie:</b> ${safe(x.notes)}</p>`:''}<button data-edit="${safe(x.id)}" ${user?'':'disabled'}>Bewerken</button></article>`).join('')||'<p>Geen trainingen voor deze selectie.</p>';$('cards').querySelectorAll('[data-done]').forEach(e=>e.onchange=()=>toggleDone(e.dataset.done));$('cards').querySelectorAll('[data-edit]').forEach(e=>e.onclick=()=>edit(e.dataset.edit));}
+function changeWeek(n){const keys=weeks(),i=keys.indexOf($('week').value);$('week').value=keys[Math.max(0,Math.min(keys.length-1,i+n))];selectedDate=isoDate(mondayOf(sessions().find(x=>weekOf(x.date)===$('week').value)?.date||selectedDate));render();}
+$('prev').onclick=()=>changeWeek(-1);$('next').onclick=()=>changeWeek(1);$('week').onchange=()=>{const first=sessions().find(x=>weekOf(x.date)===$('week').value);if(first)selectedDate=isoDate(mondayOf(first.date));render();};for(const id of ['phase','kind'])$(id).onchange=render;$('today').onclick=()=>{const now=new Date().toISOString().slice(0,10);selectedDate=now;$('week').value=weekOf(now);render();};
+for(const b of document.querySelectorAll('.bottom button'))b.onclick=()=>{for(const id of ['planner','zones','kracht'])$(id).hidden=id!==b.dataset.tab;document.querySelectorAll('.bottom button').forEach(x=>x.classList.toggle('active',x===b));window.scrollTo(0,0);};
+$('openLogin').onclick=()=>$('loginDialog').showModal();$('cancelLogin').onclick=()=>$('loginDialog').close();$('cancelEdit').onclick=()=>$('editor').close();
+function edit(id){const x=sessions().find(s=>s.id===id);if(!x||!user)return;$('editId').value=id;$('editDate').value=x.date;$('editKind').value=x.kind;$('editTitle').value=x.title;$('editDetails').value=x.details;$('editNotes').value=x.notes||'';$('editDone').checked=!!x.done;$('delete').disabled=false;$('editor').showModal();}
+$('add').onclick=()=>{if(!user)return;$('editId').value='';$('editDate').value=new Date().toISOString().slice(0,10);$('editKind').value='run';$('editTitle').value='';$('editDetails').value='';$('editNotes').value='';$('editDone').checked=false;$('delete').disabled=true;$('editor').showModal();};
+const ref=()=>collection(db,'trainingUsers',user.uid,'sessions');
+async function save(x){if(!user)throw Error('Log eerst in');await setDoc(doc(ref(),x.id),x);}
+async function toggleDone(id){const x=sessions().find(s=>s.id===id);if(!x)return;try{await save({...x,done:!x.done});}catch(e){alert('Opslaan mislukt: '+e.message);render();}}
+$('editForm').onsubmit=async e=>{e.preventDefault();const id=$('editId').value||crypto.randomUUID();const x={id,date:$('editDate').value,kind:$('editKind').value,title:$('editTitle').value.trim(),details:$('editDetails').value.trim(),notes:$('editNotes').value.trim(),done:$('editDone').checked};try{await save(x);$('editor').close();}catch(e){alert('Opslaan mislukt: '+e.message);}};
 $('delete').onclick=async()=>{const id=$('editId').value;if(!user||!confirm('Training verwijderen?'))return;try{await save({id,deleted:true});$('editor').close();}catch(e){alert(e.message);}};
-$('cancel').onclick=()=>$('editor').close();$('add').onclick=create;
-for(const id of ['phase','kind','week'])$(id).addEventListener('change',render);
-$('imgA').src='./exercise-1.png';$('imgB').src='./exercise-2.png';$('imgC').src='./exercise-3.png';
-const configured=Object.values(firebaseConfig).every(v=>v&&v!=='VUL_IN');
-if(configured){try{const app=initializeApp(firebaseConfig);auth=getAuth(app);db=getFirestore(app);ready=true;$('authStatus').textContent='Firebase ingesteld. Log in met je bestaande account.';onAuthStateChanged(auth,u=>{if(unsubscribe){unsubscribe();unsubscribe=null;}user=u;overrides.clear();$('add').disabled=!u;$('logout').hidden=!u;$('showLogin').hidden=!!u;$('accountSummary').textContent=u?'Aangemeld: '+u.email:'Niet aangemeld';if(u)$('loginDialog').close();$('cloudStatus').textContent=u?'Verbonden · '+u.email:'Niet ingelogd';$('authStatus').textContent=u?'Wijzigingen worden live opgeslagen en gesynchroniseerd.':'Log in met je Firebase e-mailadres en wachtwoord.';if(u){unsubscribe=onSnapshot(collectionRef(),snap=>{overrides=new Map(snap.docs.map(d=>[d.id,d.data()]));render();},e=>{$('cloudStatus').textContent='Synchronisatiefout';$('authStatus').textContent=e.message;});}render();});}catch(e){$('authStatus').textContent='Firebase-initialisatie mislukt: '+e.message;}}
-$('showLogin').onclick=()=>{$('authStatus').textContent=ready?'':'Firebase niet ingesteld';$('loginDialog').showModal();};
-$('closeLogin').onclick=()=>$('loginDialog').close();
-$('loginForm').onsubmit=async e=>{e.preventDefault();if(!ready){$('authStatus').textContent='Firebase niet ingesteld';return;}try{$('login').disabled=true;await setPersistence(auth,$('rememberMe').checked?browserLocalPersistence:browserSessionPersistence);await signInWithEmailAndPassword(auth,$('email').value.trim(),$('password').value);$('password').value='';$('loginDialog').close();}catch(err){$('authStatus').textContent='Inloggen mislukt: '+err.message;}finally{$('login').disabled=false;}};
-$('logout').onclick=async()=>{if(auth)await signOut(auth);};
-render();
+try{const r=await fetch('./plan.json');if(!r.ok)throw Error('plan.json ontbreekt');base=await r.json();updateWeeks();selectedDate=base.find(x=>x.date===new Date().toISOString().slice(0,10))?.date||base[0].date;$('week').value=weekOf(selectedDate);render();}catch(e){$('count').textContent='Kon trainingsschema niet laden: '+e.message;}
+const configured=['apiKey','authDomain','projectId','appId'].every(k=>firebaseConfig[k]&&firebaseConfig[k]!=='VUL_IN');
+if(configured){try{const app=initializeApp(firebaseConfig);auth=getAuth(app);db=getFirestore(app);onAuthStateChanged(auth,u=>{if(unsub){unsub();unsub=null;}user=u;overrides.clear();$('account').textContent=u?'Aangemeld: '+u.email:'Niet aangemeld';$('openLogin').hidden=!!u;$('logout').hidden=!u;$('add').disabled=!u;if(u){$('loginDialog').close();unsub=onSnapshot(ref(),snap=>{overrides=new Map(snap.docs.map(d=>[d.id,d.data()]));updateWeeks();render();},err=>{$('count').textContent='Firestore-fout: '+err.message;});}render();});}catch(e){$('authStatus').textContent='Firebase-fout: '+e.message;}}
+$('loginForm').onsubmit=async e=>{e.preventDefault();if(!auth){$('authStatus').textContent='Firebase niet geconfigureerd';return;}try{$('login').disabled=true;await setPersistence(auth,$('remember').checked?browserLocalPersistence:browserSessionPersistence);await signInWithEmailAndPassword(auth,$('email').value.trim(),$('password').value);$('password').value='';$('loginDialog').close();}catch(e){$('authStatus').textContent='Inloggen mislukt: '+e.message;}finally{$('login').disabled=false;}};
+$('logout').onclick=()=>auth&&signOut(auth);

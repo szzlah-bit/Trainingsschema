@@ -34,3 +34,6 @@ Dit pakket combineert de Stevensloop (21 maart), IRONMAN 70.3 Maastricht (5 sept
 ## Veiligheid
 
 De webconfiguratie is niet hetzelfde als een beheerderssleutel. Beveiliging berust op Firebase Authentication en de Firestore-regels. Deel nooit je Firebase Admin SDK-sleutel, serviceaccount of wachtwoord in GitHub. GitHub Pages is publiek toegankelijk; de standaardtrainingsplanning in `plan.json` is dus publiek zichtbaar.
+
+## Kalenderweergave
+De planner gebruikt een maandkalender met gekleurde sportpunten. Tik op een dag om de activiteiten te bekijken en af te vinken. De weekselector en vorige/volgende knoppen blijven beschikbaar.
