@@ -34,10 +34,3 @@ Dit pakket combineert de Stevensloop (21 maart), IRONMAN 70.3 Maastricht (5 sept
 ## Veiligheid
 
 De webconfiguratie is niet hetzelfde als een beheerderssleutel. Beveiliging berust op Firebase Authentication en de Firestore-regels. Deel nooit je Firebase Admin SDK-sleutel, serviceaccount of wachtwoord in GitHub. GitHub Pages is publiek toegankelijk; de standaardtrainingsplanning in `plan.json` is dus publiek zichtbaar.
-
-### Aanmelden en ingelogd blijven
-- Het inlogformulier is verborgen achter **Aanmelden** rechtsboven.
-- Vink **Ingelogd blijven** aan om de Firebase-aanmelding in deze browser te bewaren. Zonder vinkje blijft de sessie alleen actief zolang de browsersessie duurt.
-- Na aanmelden verschijnt **Mijn account**, met een knop **Uitloggen**.
-- Het wachtwoord wordt niet in de website of Firestore opgeslagen.
-- De weekfilter gebruikt de gecorrigeerde ISO-weekberekening (week 49 van 2026 is 30 november t/m 6 december).
